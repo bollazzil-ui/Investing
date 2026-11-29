@@ -9,12 +9,26 @@ export default defineConfig(({ mode }) => {
   // names deliberately have no prefix.
   const env = loadEnv(mode, '.', '');
   const openFigiKey = env.OPENFIGI_API_KEY?.trim();
+  const apifyToken = env.APIFY_TOKEN?.trim();
+  // Apify writes actor IDs as user~name in URLs; accept user/name too.
+  const apifyActor = (env.APIFY_GOOGLE_FINANCE_ACTOR?.trim() || 'johnvc~google-finance-api').replace('/', '~');
 
   return {
     plugins: [react(), tailwindcss()],
     server: {
       proxy: {
-        // Dev-only proxy for Yahoo Finance prices (and the FX fallback).
+        // Share prices: Google Finance through an Apify actor. The proxy adds
+        // the token and the actor, so the browser only ever posts the input.
+        // `run-sync-get-dataset-items` waits for the run and answers with its
+        // dataset, one row per symbol.
+        '/api/apify/run': {
+          target: 'https://api.apify.com',
+          changeOrigin: true,
+          rewrite: () =>
+            `/v2/acts/${apifyActor}/run-sync-get-dataset-items`,
+          headers: apifyToken ? { Authorization: `Bearer ${apifyToken}` } : undefined,
+        },
+        // Dev-only proxy for Yahoo Finance, now used only as the FX fallback.
         // Yahoo does not send CORS headers, so a browser cannot call it
         // directly. In production, point this path at your own small proxy
         // (see README > Live quotes).

@@ -201,7 +201,7 @@ field, and the rest fills itself in:
 2. [OpenFIGI](https://www.openfigi.com/api) maps the code to a symbol, a name
    and a listing exchange. One ISIN usually lists on several venues; the one
    picked is whichever can be priced and has an unambiguous currency.
-3. Yahoo Finance supplies the last price for that symbol, and the currency it trades in.
+3. Google Finance (through Apify) supplies the last price for that symbol, and the currency it trades in.
 
 Every field stays editable, and each carries a badge saying where its value came
 from — **✓ found** for something the lookup established, **⚠ check** for
@@ -274,27 +274,40 @@ If Frankfurter cannot be reached, the app falls back to Yahoo Finance's FX
 quotes. Rates are stored as *base currency per 1 unit of the foreign currency* —
 `1 USD = 0.8505 CHF`.
 
-**Share prices** come from Yahoo Finance's chart endpoint, which needs no key
-but sends no CORS headers, so the browser cannot call it directly. The Vite dev
-server proxies `/api/yahoo` for local use. To make *Fetch* work on a deployed
-build, put an equivalent proxy at that path. Yahoo's endpoint is unofficial: it
-can rate-limit heavy use or change without notice, in which case the refresh
-report says so and every price stays editable by hand.
+**Share prices** come from Google Finance, read by the
+[`johnvc/google-finance-api`](https://apify.com/johnvc/google-finance-api)
+actor on [Apify](https://apify.com/api/google-finance-api). Google has no
+official finance API, so this is a scraper: it needs an Apify API token, each
+run is billed to your Apify account, and a run takes several seconds to start.
+To keep that to one run, every price a refresh needs — and every candidate
+symbol for a position — goes into a single actor run. The token stays on the
+server: the dev server proxies `/api/apify/run` to the actor's
+`run-sync-get-dataset-items` endpoint and adds the token there. Without a token
+the refresh report says so, and every price stays editable by hand.
 
-Quote symbols use Yahoo's exchange suffixes: `SWDA.L` (London), `IUSN.DE`
-(Xetra), `CHSPI.SW` (SIX), `VWCE.DE`, and no suffix for US listings (`VTI`).
-Symbols saved in the older Stooq form (`swda.uk`, `iusn.de`) are converted
-automatically.
+Quote symbols are Google's `TICKER:EXCHANGE` form — `SWDA:LON`, `IUSN:ETR`,
+`CHSPI:SWX`, `VTI:NYSEARCA`. Yahoo-style symbols (`SWDA.L`, `IUSN.DE`,
+`CHSPI.SW`) and the older Stooq ones (`swda.uk`) still work: they are converted
+when fetched, and the Google symbol that answered is saved on the position. A
+bare US ticker (`VTI`) is tried on NASDAQ, NYSE, NYSE Arca, NYSE American and
+BATS in the same run.
 
-Yahoo reports the currency each listing trades in, and London prices quoted in
-pence are converted to pounds. **A price whose currency does not match the
-position is never applied** — the report names both currencies, so you can fix
-the position's currency or pick the listing that trades in yours.
+The currency comes from what Google shows — a code, or a sign such as `€` or
+`£`; a `$` is read from the exchange (NASDAQ is USD, TSE is CAD). London prices
+quoted in pence (`GBX`) are converted to pounds. Where the currency cannot be
+told, it is left unknown rather than guessed. **A price whose currency does not
+match the position is never applied** — the report names both currencies, so
+you can fix the position's currency or pick the listing that trades in yours.
+
+To use another Google Finance actor, set `APIFY_GOOGLE_FINANCE_ACTOR`. It must
+accept `{"queries": ["SWDA:LON", ...]}` and return one dataset row per symbol
+with a price (`extracted_price` or `price`, under `quote` or `summary` or at the
+top level).
 
 **Instrument lookup** uses OpenFIGI, which needs no key and is documented as
 CORS-enabled, so it is called directly. Should a browser refuse that call, the
 lookup retries once through `/api/openfigi` — proxied in dev, and worth
-configuring in production alongside the Yahoo path.
+configuring in production alongside the Apify path.
 
 ### API keys
 
@@ -306,12 +319,20 @@ cp .env.example .env.local   # then fill in the keys and restart npm run dev
 
 | Variable | Used for |
 | --- | --- |
+| `APIFY_TOKEN` | Required for share prices; your Apify API token (console.apify.com → Settings → API & Integrations). |
+| `APIFY_GOOGLE_FINANCE_ACTOR` | Optional; a different actor, as `user~name`. Defaults to `johnvc~google-finance-api`. |
 | `OPENFIGI_API_KEY` | Optional; raises the OpenFIGI rate limit on the proxied lookup path. |
 
 The dev server's proxy attaches the keys to outgoing requests; they are never
 bundled into the browser code. A production proxy has to add them the same way.
 
-As Netlify redirects in `netlify.toml`:
+A static redirect cannot attach a secret, so in production `/api/apify/run`
+needs a small function (a Netlify or Cloudflare function, for example) that
+forwards the POST body to
+`https://api.apify.com/v2/acts/johnvc~google-finance-api/run-sync-get-dataset-items`
+with an `Authorization: Bearer <APIFY_TOKEN>` header. The other two paths work
+as plain Netlify redirects in `netlify.toml` (Yahoo is now only the
+exchange-rate fallback):
 
 ```toml
 [[redirects]]

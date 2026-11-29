@@ -673,7 +673,7 @@ function PositionDetails({
         </div>
         <div>
           <label className="label" htmlFor={`quote-${p.id}`}>
-            Quote symbol (Yahoo Finance)
+            Quote symbol (Google Finance)
           </label>
           <div className="flex gap-2">
             <input
@@ -681,7 +681,7 @@ function PositionDetails({
               className="field"
               value={p.quoteSymbol ?? ''}
               onChange={(e) => onUpdate({ quoteSymbol: e.target.value })}
-              placeholder="SWDA.L"
+              placeholder="SWDA:LON"
             />
             <button
               className="btn"

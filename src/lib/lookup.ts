@@ -4,9 +4,10 @@
  * Two providers, both free and key-less:
  *   - OpenFIGI (api.openfigi.com/v3/mapping) maps an ISIN or ticker to a
  *     symbol, a name and a listing exchange.
- *   - Yahoo Finance supplies the last price and the currency it is quoted in.
+ *   - Google Finance (through an Apify actor) supplies the last price and the
+ *     currency it is quoted in.
  *
- * OpenFIGI returns no trading currency. When Yahoo prices the listing, its
+ * OpenFIGI returns no trading currency. When Google Finance prices the listing, its
  * currency is used; otherwise one is derived from the listing exchange and
  * reported as a guess — a London listing can be quoted in USD, GBP or EUR.
  *
@@ -292,13 +293,16 @@ export async function lookupInstrument(
     }
   }
 
-  // 2. Price and currency, from whichever candidate symbol Yahoo recognises.
+  // 2. Price and currency, from whichever candidate symbol Google Finance recognises.
   const candidates = quoteCandidates(result.ticker ?? query, match?.exchCode);
   let priced = false;
-  for (const symbol of candidates) {
+  // Asked for together so they share one provider run, read in order.
+  const answers = candidates.map((symbol) => quoteImpl(symbol, options.signal));
+  answers.forEach((a) => a.catch(() => undefined));
+  for (const [i, symbol] of candidates.entries()) {
     if (options.signal?.aborted) break;
     try {
-      const quote = await quoteImpl(symbol, options.signal);
+      const quote = await answers[i];
       if (quote.price > 0) {
         result.unitPrice = quote.price;
         result.quoteSymbol = quote.symbol ?? symbol;

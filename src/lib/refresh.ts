@@ -52,7 +52,9 @@ export interface RefreshDeps {
 }
 
 /** How long a single refresh may take before it is abandoned. */
-export const REFRESH_TIMEOUT_MS = 20_000;
+// Generous, because a Google Finance price comes from an Apify actor run,
+// which takes several seconds to start.
+export const REFRESH_TIMEOUT_MS = 90_000;
 
 function reason(e: unknown): string {
   if (e instanceof Error && e.name === 'AbortError') {
@@ -147,10 +149,15 @@ async function refreshPrice(
   // A listing found in the wrong currency is the most useful thing to report,
   // so it is not overwritten by a later candidate that simply does not exist.
   let mismatchReason = '';
-  for (const symbol of candidates) {
+  // Every candidate is requested at once, so they share one provider run;
+  // the answers are still read in order of preference.
+  const answers = candidates.map((symbol) => fetchPrice(symbol, signal));
+  // Unread answers (after an earlier match) must not surface as unhandled.
+  answers.forEach((a) => a.catch(() => undefined));
+  for (const [i, symbol] of candidates.entries()) {
     if (signal?.aborted) break;
     try {
-      const quote = await fetchPrice(symbol, signal);
+      const quote = await answers[i];
       const mismatch = currencyMismatch(quote, position.currency);
       if (mismatch) {
         // The listing exists but in another currency; another candidate may
