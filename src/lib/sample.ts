@@ -48,7 +48,8 @@ export const SAMPLE_PORTFOLIO: Portfolio = {
       shares: 357,
       targetWeight: 0.60298,
       fee: 20,
-      quoteSymbol: 'SWDA.L',
+      // SWDA is London's GBP line; IWDA is the same fund's USD line.
+      quoteSymbol: 'IWDA.L',
     },
     {
       id: 'p_iusn',
