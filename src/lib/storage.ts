@@ -4,6 +4,11 @@ import { toYahooSymbol } from './quotes';
 
 const KEY = 'aufteilungsrechner.portfolio.v1';
 const THEME_KEY = 'aufteilungsrechner.theme';
+const SANDBOX_KEY = 'aufteilungsrechner.sandbox.v1';
+const TAB_KEY = 'aufteilungsrechner.tab';
+
+/** The real portfolio, or the sandbox copy for trying out changes. */
+export type Tab = 'portfolio' | 'sandbox';
 
 export type Theme = 'light' | 'dark' | 'system';
 
@@ -108,6 +113,48 @@ export function savePortfolio(portfolio: Portfolio): void {
     localStorage.setItem(KEY, JSON.stringify(portfolio));
   } catch {
     /* storage unavailable; the app still works for this session */
+  }
+}
+
+/**
+ * The sandbox: a separate copy of the portfolio to try allocations on. Null
+ * when none has been made yet, so the caller can copy the real portfolio.
+ */
+export function loadSandbox(): Portfolio | null {
+  try {
+    const raw = localStorage.getItem(SANDBOX_KEY);
+    return raw ? hydrate(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSandbox(portfolio: Portfolio): void {
+  try {
+    localStorage.setItem(SANDBOX_KEY, JSON.stringify(portfolio));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** A deep copy of the portfolio, so edits to one never reach the other. */
+export function copyPortfolio(portfolio: Portfolio): Portfolio {
+  return hydrate(JSON.parse(JSON.stringify(portfolio)));
+}
+
+export function loadTab(): Tab {
+  try {
+    return localStorage.getItem(TAB_KEY) === 'sandbox' ? 'sandbox' : 'portfolio';
+  } catch {
+    return 'portfolio';
+  }
+}
+
+export function saveTab(tab: Tab): void {
+  try {
+    localStorage.setItem(TAB_KEY, tab);
+  } catch {
+    /* ignore */
   }
 }
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Copy,
   Download,
+  FlaskConical,
   FileDown,
   Monitor,
   Moon,
@@ -8,6 +10,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings as SettingsIcon,
+  Wallet,
   Sun,
   Upload,
 } from 'lucide-react';
@@ -16,13 +19,19 @@ import { calculate, normalizeWeights } from './lib/calc';
 import { driftTolerance } from './lib/drift';
 import { formatFreshness } from './lib/format';
 import {
+  copyPortfolio,
   downloadFile,
   hydrate,
   loadPortfolio,
+  loadSandbox,
+  loadTab,
   loadTheme,
   resolveTheme,
   savePortfolio,
+  saveSandbox,
+  saveTab,
   saveTheme,
+  type Tab,
   type Theme,
 } from './lib/storage';
 import { portfolioJson, timestampedName, tradePlanCsv } from './lib/exporters';
@@ -43,7 +52,15 @@ type QuoteStatus = Record<string, 'loading' | 'ok' | { error: string } | undefin
 type Toast = { text: string; action?: { label: string; run: () => void } };
 
 export default function App() {
-  const [portfolio, setPortfolio] = useState<Portfolio>(loadPortfolio);
+  const [real, setReal] = useState<Portfolio>(loadPortfolio);
+  // The sandbox starts as a copy of the real portfolio and then lives on its
+  // own, so trying out an allocation never touches the real figures.
+  const [sandbox, setSandbox] = useState<Portfolio>(() => loadSandbox() ?? copyPortfolio(real));
+  const [tab, setTabState] = useState<Tab>(loadTab);
+  const portfolio = tab === 'sandbox' ? sandbox : real;
+  // Bound to the tab active when an action starts, so a refresh that finishes
+  // after switching tabs still lands in the portfolio it was started for.
+  const setPortfolio = tab === 'sandbox' ? setSandbox : setReal;
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [fxStatus, setFxStatus] = useState<FxStatus>('idle');
   const [quoteStatus, setQuoteStatus] = useState<QuoteStatus>({});
@@ -56,8 +73,34 @@ export default function App() {
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    savePortfolio(portfolio);
-  }, [portfolio]);
+    savePortfolio(real);
+  }, [real]);
+
+  useEffect(() => {
+    saveSandbox(sandbox);
+  }, [sandbox]);
+
+  const setTab = useCallback((next: Tab) => {
+    setTabState(next);
+    saveTab(next);
+    // Statuses belong to the figures on screen; start clean on the other tab.
+    setQuoteStatus({});
+    setFxStatus('idle');
+    setDismissedNotices(null);
+  }, []);
+
+  function resetSandbox() {
+    if (!confirm('Replace the sandbox with a fresh copy of your portfolio?')) return;
+    const previous = sandbox;
+    setSandbox(copyPortfolio(real));
+    setToast('Sandbox reset to your portfolio.', {
+      label: 'Undo',
+      run: () => {
+        setSandbox(previous);
+        setToastState(null);
+      },
+    });
+  }
 
   useEffect(() => {
     saveTheme(theme);
@@ -94,13 +137,19 @@ export default function App() {
 
   const result = useMemo(() => calculate(portfolio), [portfolio]);
 
-  const setPositions = useCallback((positions: Position[]) => {
-    setPortfolio((p) => ({ ...p, positions }));
-  }, []);
+  const setPositions = useCallback(
+    (positions: Position[]) => {
+      setPortfolio((p) => ({ ...p, positions }));
+    },
+    [setPortfolio],
+  );
 
-  const setSettings = useCallback((settings: Settings) => {
-    setPortfolio((p) => ({ ...p, settings }));
-  }, []);
+  const setSettings = useCallback(
+    (settings: Settings) => {
+      setPortfolio((p) => ({ ...p, settings }));
+    },
+    [setPortfolio],
+  );
 
   const refreshFx = useCallback(async () => {
     const codes = [
@@ -126,7 +175,7 @@ export default function App() {
     } catch (e) {
       setFxStatus({ error: message(e) });
     }
-  }, [portfolio.positions, portfolio.settings.baseCurrency]);
+  }, [portfolio.positions, portfolio.settings.baseCurrency, setPortfolio]);
 
   const refreshQuote = useCallback(
     async (id: string) => {
@@ -155,7 +204,7 @@ export default function App() {
         }));
       }
     },
-    [portfolio.positions],
+    [portfolio.positions, setPortfolio],
   );
 
   /**
@@ -197,7 +246,7 @@ export default function App() {
       clearTimeout(timer);
       setRefreshing(false);
     }
-  }, [portfolio, refreshing, setToast]);
+  }, [portfolio, refreshing, setToast, setPortfolio]);
 
   function exportJson() {
     downloadFile(
@@ -247,7 +296,7 @@ export default function App() {
         },
       });
     },
-    [portfolio.positions, setToast],
+    [portfolio.positions, setToast, setPortfolio],
   );
 
   function focusCash(code: string) {
@@ -258,7 +307,8 @@ export default function App() {
   }
 
   function resetToSample() {
-    if (!confirm('Replace the current portfolio with the example portfolio?')) return;
+    const what = tab === 'sandbox' ? 'the sandbox' : 'your portfolio';
+    if (!confirm(`Replace ${what} with the example portfolio?`)) return;
     const previous = portfolio;
     setPortfolio(SAMPLE_PORTFOLIO);
     setToast('Replaced with the example portfolio.', {
@@ -379,6 +429,62 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-[100rem] space-y-4 px-4 py-5 sm:px-6">
+        <div className="no-print flex flex-wrap items-center gap-3">
+          <div
+            role="tablist"
+            aria-label="Portfolio or sandbox"
+            className="inline-flex rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--surface-2)] p-1"
+          >
+            {(
+              [
+                { id: 'portfolio', label: 'My portfolio', icon: Wallet },
+                { id: 'sandbox', label: 'Sandbox', icon: FlaskConical },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => {
+              const selected = tab === id;
+              return (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setTab(id)}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--r-sm)] px-3.5 py-1.5 text-sm font-semibold transition-colors"
+                  style={
+                    selected
+                      ? {
+                          background: 'var(--surface-1)',
+                          color: id === 'sandbox' ? 'var(--drift-over)' : 'var(--accent)',
+                          boxShadow: 'var(--shadow-btn)',
+                        }
+                      : { color: 'var(--ink-2)' }
+                  }
+                >
+                  <Icon size={15} aria-hidden />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {tab === 'sandbox' && (
+            <div
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--r-md)] border px-3 py-1.5 text-sm"
+              style={{
+                background: 'var(--warning-soft)',
+                borderColor: 'color-mix(in srgb, var(--warning) 45%, transparent)',
+                color: 'var(--warning-ink)',
+              }}
+            >
+              <span className="min-w-0 flex-1">
+                Sandbox — try out allocations here. Nothing you change affects your portfolio.
+              </span>
+              <button className="btn !py-1" onClick={resetSandbox}>
+                <Copy size={14} aria-hidden />
+                Copy from my portfolio
+              </button>
+            </div>
+          )}
+        </div>
+
         <CashToInvest
           portfolio={portfolio}
           result={result}

@@ -30,6 +30,13 @@ percentage points by default, in Settings) — blue for underweight, amber for
 overweight. Inside the band it stays grey, so a rounding remainder never looks
 like a problem.
 
+Two tabs sit above the sections. **My portfolio** holds your real figures.
+**Sandbox** is a separate copy for trying out allocations, targets or cash
+amounts: nothing changed there reaches your portfolio. The sandbox is copied
+from your portfolio the first time the app opens. **Copy from my portfolio**
+(with *Undo*) refreshes it to your current real values at any time. Each tab
+keeps its own prices, settings and cash, and both are saved in the browser.
+
 The header carries **Refresh prices** with how fresh the prices are,
 **Settings**, and a *⋯* menu for import, export, the theme (system, light or
 dark) and replacing the portfolio with the example. Below 768px wide the
