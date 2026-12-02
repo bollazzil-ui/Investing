@@ -288,7 +288,7 @@ build, put an equivalent proxy at that path. Yahoo's endpoint is unofficial: it
 can rate-limit heavy use or change without notice, in which case the refresh
 report says so and every price stays editable by hand.
 
-Quote symbols use Yahoo's exchange suffixes: `SWDA.L` (London), `IUSN.DE`
+Quote symbols use Yahoo's exchange suffixes: `IWDA.L` (London), `IUSN.DE`
 (Xetra), `CHSPI.SW` (SIX), `VWCE.DE`, and no suffix for US listings (`VTI`).
 Symbols saved in the older Stooq form (`swda.uk`, `iusn.de`) are converted
 automatically.

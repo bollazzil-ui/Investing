@@ -62,11 +62,21 @@ export function hydrate(raw: unknown): Portfolio {
       targetWeight: num(p?.targetWeight, 0),
       fee: num(p?.fee, 0),
       // Symbols saved in the old Stooq form (swda.uk) are converted to Yahoo's.
-      quoteSymbol: p?.quoteSymbol ? toYahooSymbol(String(p.quoteSymbol)) || undefined : undefined,
+      quoteSymbol: p?.quoteSymbol ? migrateSymbol(String(p.quoteSymbol), p?.currency) : undefined,
       locked: Boolean(p?.locked),
       exposureProfile: p?.exposureProfile ? String(p.exposureProfile) : undefined,
     })),
   };
+}
+
+/**
+ * SWDA.L is the GBP line of iShares Core MSCI World, so it never matches a
+ * USD-priced position; IWDA.L is the same fund's USD line.
+ */
+function migrateSymbol(raw: string, currency: unknown): string | undefined {
+  const symbol = toYahooSymbol(raw);
+  if (symbol === 'SWDA.L' && String(currency ?? '').toUpperCase() === 'USD') return 'IWDA.L';
+  return symbol || undefined;
 }
 
 function num(v: unknown, fallback: number): number {

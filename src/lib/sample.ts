@@ -34,7 +34,7 @@ export const SAMPLE_PORTFOLIO: Portfolio = {
       shares: 321.4,
       targetWeight: 0.35,
       fee: 65, // USD, the currency SWDA trades in
-      quoteSymbol: 'SWDA.L',
+      quoteSymbol: 'IWDA.L',
     },
     {
       id: 'p_wxus',

@@ -81,3 +81,18 @@ describe('hydrate — robustness', () => {
     expect(hydrate({}).settings.driftTolerance).toBe(0.005);
   });
 });
+
+describe('hydrate — quote symbols', () => {
+  const withSymbol = (quoteSymbol: string, currency: string) =>
+    hydrate({ positions: [{ id: 'a', ticker: 'SWDA', currency, quoteSymbol }] }).positions[0]
+      .quoteSymbol;
+
+  it('moves a USD position off the GBP line SWDA.L onto IWDA.L', () => {
+    expect(withSymbol('SWDA.L', 'USD')).toBe('IWDA.L');
+    expect(withSymbol('swda.uk', 'USD')).toBe('IWDA.L');
+  });
+
+  it('leaves SWDA.L alone on a GBP position', () => {
+    expect(withSymbol('SWDA.L', 'GBP')).toBe('SWDA.L');
+  });
+});
