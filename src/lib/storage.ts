@@ -1,14 +1,16 @@
 import type { Portfolio } from '../types';
 import { SAMPLE_PORTFOLIO } from './sample';
 import { toYahooSymbol } from './quotes';
+import { DEFAULT_REGION_PLAN, type RegionPlan } from './regions';
 
 const KEY = 'aufteilungsrechner.portfolio.v1';
 const THEME_KEY = 'aufteilungsrechner.theme';
 const SANDBOX_KEY = 'aufteilungsrechner.sandbox.v1';
 const TAB_KEY = 'aufteilungsrechner.tab';
+const REGION_PLAN_KEY = 'aufteilungsrechner.region-plan.v1';
 
 /** The real portfolio, or the sandbox copy for trying out changes. */
-export type Tab = 'portfolio' | 'sandbox';
+export type Tab = 'portfolio' | 'sandbox' | 'region';
 
 export type Theme = 'light' | 'dark' | 'system';
 
@@ -154,7 +156,8 @@ export function copyPortfolio(portfolio: Portfolio): Portfolio {
 
 export function loadTab(): Tab {
   try {
-    return localStorage.getItem(TAB_KEY) === 'sandbox' ? 'sandbox' : 'portfolio';
+    const stored = localStorage.getItem(TAB_KEY);
+    return stored === 'sandbox' || stored === 'region' ? stored : 'portfolio';
   } catch {
     return 'portfolio';
   }
@@ -163,6 +166,34 @@ export function loadTab(): Tab {
 export function saveTab(tab: Tab): void {
   try {
     localStorage.setItem(TAB_KEY, tab);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The By region tab's targets and pins, kept apart from every portfolio. */
+export function loadRegionPlan(): RegionPlan {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REGION_PLAN_KEY) ?? 'null') as Partial<RegionPlan> | null;
+    if (!raw || typeof raw !== 'object') return structuredClone(DEFAULT_REGION_PLAN);
+    const targets = { ...DEFAULT_REGION_PLAN.targets };
+    for (const id of Object.keys(targets) as (keyof RegionPlan['targets'])[]) {
+      const v = raw.targets?.[id];
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) targets[id] = v;
+    }
+    const pinned: Record<string, number> = {};
+    for (const [id, v] of Object.entries(raw.pinned ?? {})) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) pinned[id] = v;
+    }
+    return { targets, pinned };
+  } catch {
+    return structuredClone(DEFAULT_REGION_PLAN);
+  }
+}
+
+export function saveRegionPlan(plan: RegionPlan): void {
+  try {
+    localStorage.setItem(REGION_PLAN_KEY, JSON.stringify(plan));
   } catch {
     /* ignore */
   }

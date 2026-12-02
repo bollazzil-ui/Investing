@@ -4,6 +4,7 @@ import {
   Download,
   FlaskConical,
   FileDown,
+  Globe2,
   Monitor,
   Moon,
   MoreHorizontal,
@@ -23,11 +24,13 @@ import {
   downloadFile,
   hydrate,
   loadPortfolio,
+  loadRegionPlan,
   loadSandbox,
   loadTab,
   loadTheme,
   resolveTheme,
   savePortfolio,
+  saveRegionPlan,
   saveSandbox,
   saveTab,
   saveTheme,
@@ -45,6 +48,8 @@ import { PlanNotices } from './components/PlanNotices';
 import { Menu } from './components/Menu';
 import { TextField } from './components/primitives';
 import { RefreshDialog } from './components/RefreshDialog';
+import { RegionPlanner } from './components/RegionPlanner';
+import { solveRegionWeights, withRegionWeights, type RegionPlan } from './lib/regions';
 import { REFRESH_TIMEOUT_MS, applyRefresh, refreshAll, type RefreshReport } from './lib/refresh';
 
 type FxStatus = 'idle' | 'loading' | { asOf: string } | { error: string };
@@ -57,10 +62,13 @@ export default function App() {
   // own, so trying out an allocation never touches the real figures.
   const [sandbox, setSandbox] = useState<Portfolio>(() => loadSandbox() ?? copyPortfolio(real));
   const [tab, setTabState] = useState<Tab>(loadTab);
-  const portfolio = tab === 'sandbox' ? sandbox : real;
+  // The By region tab works on the Sandbox, so trying out a regional mix never
+  // touches the real figures either.
+  const portfolio = tab === 'portfolio' ? real : sandbox;
   // Bound to the tab active when an action starts, so a refresh that finishes
   // after switching tabs still lands in the portfolio it was started for.
-  const setPortfolio = tab === 'sandbox' ? setSandbox : setReal;
+  const setPortfolio = tab === 'portfolio' ? setReal : setSandbox;
+  const [regionPlan, setRegionPlan] = useState<RegionPlan>(loadRegionPlan);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [fxStatus, setFxStatus] = useState<FxStatus>('idle');
   const [quoteStatus, setQuoteStatus] = useState<QuoteStatus>({});
@@ -79,6 +87,10 @@ export default function App() {
   useEffect(() => {
     saveSandbox(sandbox);
   }, [sandbox]);
+
+  useEffect(() => {
+    saveRegionPlan(regionPlan);
+  }, [regionPlan]);
 
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
@@ -135,7 +147,54 @@ export default function App() {
     setToastState({ text, action });
   }, []);
 
-  const result = useMemo(() => calculate(portfolio), [portfolio]);
+  // On the By region tab the plan uses the weights solved from the regional
+  // targets; the Sandbox's own target weights stay as they are.
+  const regionSolution = useMemo(
+    () => (tab === 'region' ? solveRegionWeights(sandbox.positions, regionPlan) : null),
+    [tab, sandbox.positions, regionPlan],
+  );
+  const planned = useMemo(
+    () =>
+      regionSolution
+        ? { ...portfolio, positions: withRegionWeights(portfolio.positions, regionSolution) }
+        : portfolio,
+    [portfolio, regionSolution],
+  );
+  const result = useMemo(() => calculate(planned), [planned]);
+
+  function copyRegionWeightsToSandbox() {
+    if (!regionSolution) return;
+    const previous = sandbox;
+    setSandbox((p) => ({ ...p, positions: withRegionWeights(p.positions, regionSolution) }));
+    setToast('Copied the regional weights to the Sandbox targets.', {
+      label: 'Undo',
+      run: () => {
+        setSandbox(previous);
+        setToastState(null);
+      },
+    });
+  }
+
+  /**
+   * "Normalise targets" on the By region tab: the solved weights only miss
+   * 100% when the pins leave the solver too much or nothing, so scale the pins.
+   */
+  function normaliseRegionPins() {
+    if (!regionSolution) return;
+    const pinnedIds = Object.keys(regionPlan.pinned).filter(
+      (id) => regionSolution.fixed[id] === 'pinned',
+    );
+    const pinnedSum = pinnedIds.reduce((a, id) => a + regionSolution.weights[id], 0);
+    const room = Math.max(0, 1 - (regionSolution.fixedSum - pinnedSum));
+    if (!(pinnedSum > 0)) return;
+    const factor = room / pinnedSum;
+    setRegionPlan((plan) => ({
+      ...plan,
+      pinned: Object.fromEntries(
+        Object.entries(plan.pinned).map(([id, w]) => [id, pinnedIds.includes(id) ? w * factor : w]),
+      ),
+    }));
+  }
 
   const setPositions = useCallback(
     (positions: Position[]) => {
@@ -260,7 +319,7 @@ export default function App() {
   function exportCsv() {
     downloadFile(
       timestampedName('trade-plan', 'csv'),
-      tradePlanCsv(portfolio, result),
+      tradePlanCsv(planned, result),
       'text/csv;charset=utf-8',
     );
     setToast('Trade plan exported as CSV.');
@@ -432,13 +491,14 @@ export default function App() {
         <div className="no-print flex flex-wrap items-center gap-3">
           <div
             role="tablist"
-            aria-label="Portfolio or sandbox"
+            aria-label="Portfolio, sandbox or regional plan"
             className="inline-flex rounded-[var(--r-md)] border border-[var(--border)] bg-[var(--surface-2)] p-1"
           >
             {(
               [
                 { id: 'portfolio', label: 'My portfolio', icon: Wallet },
                 { id: 'sandbox', label: 'Sandbox', icon: FlaskConical },
+                { id: 'region', label: 'By region', icon: Globe2 },
               ] as const
             ).map(({ id, label, icon: Icon }) => {
               const selected = tab === id;
@@ -453,7 +513,7 @@ export default function App() {
                     selected
                       ? {
                           background: 'var(--surface-1)',
-                          color: id === 'sandbox' ? 'var(--drift-over)' : 'var(--accent)',
+                          color: id === 'portfolio' ? 'var(--accent)' : 'var(--drift-over)',
                           boxShadow: 'var(--shadow-btn)',
                         }
                       : { color: 'var(--ink-2)' }
@@ -465,7 +525,7 @@ export default function App() {
               );
             })}
           </div>
-          {tab === 'sandbox' && (
+          {tab !== 'portfolio' && (
             <div
               className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--r-md)] border px-3 py-1.5 text-sm"
               style={{
@@ -475,7 +535,9 @@ export default function App() {
               }}
             >
               <span className="min-w-0 flex-1">
-                Sandbox — try out allocations here. Nothing you change affects your portfolio.
+                {tab === 'sandbox'
+                  ? 'Sandbox — try out allocations here. Nothing you change affects your portfolio.'
+                  : 'By region — plans the Sandbox by regional mix. Nothing here affects your portfolio.'}
               </span>
               <button className="btn !py-1" onClick={resetSandbox}>
                 <Copy size={14} aria-hidden />
@@ -493,14 +555,25 @@ export default function App() {
           fxStatus={fxStatus}
         />
 
-        <PositionsTable
-          portfolio={portfolio}
-          result={result}
-          onChange={setPositions}
-          onRemove={removePosition}
-          onRefreshQuote={refreshQuote}
-          quoteStatus={quoteStatus}
-        />
+        {regionSolution ? (
+          <RegionPlanner
+            portfolio={sandbox}
+            plan={regionPlan}
+            onPlanChange={setRegionPlan}
+            solution={regionSolution}
+            result={result}
+            onCopyToSandbox={copyRegionWeightsToSandbox}
+          />
+        ) : (
+          <PositionsTable
+            portfolio={portfolio}
+            result={result}
+            onChange={setPositions}
+            onRemove={removePosition}
+            onRefreshQuote={refreshQuote}
+            quoteStatus={quoteStatus}
+          />
+        )}
 
         <TradePlan
           result={result}
@@ -513,7 +586,11 @@ export default function App() {
               settings={portfolio.settings}
               dismissedKey={dismissedNotices}
               onDismiss={setDismissedNotices}
-              onNormalise={() => setPositions(normalizeWeights(portfolio.positions))}
+              onNormalise={() =>
+                regionSolution
+                  ? normaliseRegionPins()
+                  : setPositions(normalizeWeights(portfolio.positions))
+              }
               onFocusCash={focusCash}
               onAllowSell={() => setSettings({ ...portfolio.settings, allowSell: true })}
               onOpenSettings={() => setSettingsOpen(true)}

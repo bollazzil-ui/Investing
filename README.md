@@ -62,6 +62,32 @@ flagged in red, and the footer totals the pooled budget.
 
 ![Cash to invest](docs/screenshot-cash.png)
 
+## Planning by region
+
+A third tab, **By region**, plans the **Sandbox** by geographic mix instead of
+per-position weights. Nothing on it touches your real portfolio.
+
+1. **Regional targets.** Set the share you want in each of four regions: USA,
+   Developed Europe, Developed Asia-Pacific & Canada, and Emerging markets.
+   Each row shows the region today, the closest mix your products can reach,
+   and the mix after the plan. *Start from today's mix* fills in what you hold
+   now.
+2. **Position weights.** The app works out the Sandbox position weights that
+   come closest to those regions. It uses each position's index profile (the
+   same one *Exposure* uses) and a small constrained least-squares solve. Ties,
+   such as two MSCI World ETFs, keep the split you already have. **Pin** a
+   position to hold it at a weight you choose, e.g. a small-cap ETF kept for
+   its tilt. Locked and unclassified positions keep their Sandbox targets, and
+   the regional targets apply to the rest.
+3. **Your plan.** These are the ordinary orders, calculated with the solved
+   weights and the Sandbox's cash, prices and settings.
+
+If a target can't be reached, for example emerging markets with no EM ETF, a
+notice says which region is missing. **Copy weights to Sandbox** (with *Undo*)
+writes the solved weights into the Sandbox's targets. The regional targets and
+pins are saved in the browser separately from both portfolios. The region
+mixes are approximate index weights, good to about a percentage point.
+
 ## Quick start
 
 ```bash
